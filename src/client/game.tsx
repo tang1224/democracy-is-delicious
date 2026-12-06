@@ -9,6 +9,7 @@ import { bestPoll, hashStr, MAX_CANDIDATES, MAX_OWN_NOMS, PLATFORM_SIZE, randomN
 import type { Nomination } from '../shared/engine';
 import type { BallotCount, InvalidBallot } from '../shared/engine';
 import { cleanName, MAX_NAME_LEN, nameProblem } from '../shared/names';
+import { MAX_CUSTOM_POLICIES, MAX_POLICY_LEN } from '../shared/content';
 import {
   ACTIVE_SPECIES, DISTRICTS, POLICY_BY_ID, SPECIES_BY_ID, TIERS, TIER_BY_ID,
   BALLOT_NOTES_FORGED, BALLOT_NOTES_VALID, INVALID_NOTE_DQ, INVALID_NOTES_FORGED, INVALID_NOTES_GENERIC, candidateName, partyName, recordSuffix,
@@ -19,6 +20,7 @@ import type { Key } from './i18n';
 import { Art, ArtBg, Portrait, QueueSprite, SpeciesDot } from './Portrait';
 import { bindArtGuards } from './guardArt';
 import { localFetch } from './localApi';
+import { clearAvatar, MAX_AVATAR_BYTES, saveAvatar, useAvatar } from './avatar';
 import { bindButtonSfx, initSfx, isMuted, play, setMuted, startBgm, stopBgm, subscribeMute } from './sfx';
 
 const IS_MOCK = import.meta.env.MODE === 'mock';
@@ -31,7 +33,7 @@ const api = async <T,>(path: string, body?: unknown): Promise<T> => {
 
 const q = (text: string, lang: Lang) => (lang === 'zh' ? `「${text}」` : `“${text}”`);
 
-type Tab = 'ballot' | 'hall' | 'parties';
+type Tab = 'ballot' | 'hall' | 'me';
 
 const AppShell = ({ children, center }: { children: ReactNode; center?: boolean }) => (
   <>
@@ -49,7 +51,7 @@ const App = () => {
   const [tab, setTab] = useState<Tab>(() => {
     if (!IS_MOCK) return 'ballot';
     const tabQ = new URLSearchParams(location.search).get('tab');
-    return tabQ === 'hall' || tabQ === 'parties' ? tabQ : 'ballot';
+    return tabQ === 'hall' || tabQ === 'me' ? tabQ : 'ballot';
   });
   const [chosen, setChosen] = useState<string | null>(null);
   const mockSel = IS_MOCK ? new URLSearchParams(location.search).get('sel') : null;
@@ -124,7 +126,7 @@ const App = () => {
       await load();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      setToast(msg.startsWith('NAME:') ? t(lang, 'nameErr', { why: t(lang, ('why_' + msg.slice(5)) as 'why_link') }) : msg.startsWith('NOM:') ? t(lang, ('nom_' + msg.slice(4)) as 'nom_own') : msg === 'ROUND:open' ? t(lang, 'nom_open') : msg);
+      setToast(msg.startsWith('POL:') ? t(lang, ('pol_' + msg.slice(4)) as 'pol_empty') : msg.startsWith('NAME:') ? t(lang, 'nameErr', { why: t(lang, ('why_' + msg.slice(5)) as 'why_empty') }) : msg.startsWith('NOM:') ? t(lang, ('nom_' + msg.slice(4)) as 'nom_own') : msg === 'ROUND:open' ? t(lang, 'nom_open') : msg);
     }
   };
 
@@ -183,9 +185,9 @@ const App = () => {
       </header>
 
       <nav className="tabs">
-        {(['ballot', 'hall', 'parties'] as Tab[]).map((k) => (
+        {(['ballot', 'hall', 'me'] as Tab[]).map((k) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
-            {t(lang, k === 'ballot' ? 'tabBallot' : k === 'hall' ? 'tabHall' : 'tabParties')}
+            {t(lang, k === 'ballot' ? 'tabBallot' : k === 'hall' ? 'tabHall' : 'tabMe')}
           </button>
         ))}
       </nav>
@@ -273,7 +275,7 @@ const App = () => {
       )}
 
       {tab === 'hall' && <Hall s={s} lang={lang} />}
-      {tab === 'parties' && <Parties s={s} lang={lang} />}
+      {tab === 'me' && <MyCorner s={s} lang={lang} run={run} setToast={setToast} />}
 
       {editing?.kind === 'party' && (
         <PartyEditor
@@ -341,15 +343,18 @@ const showName = (name: string, lang: Lang) => (mockFontNames() ? fontTestPick(n
 const showParty = (p: PartyRef, lang: Lang) => (mockFontNames() ? fontTestPick(partyName(p, lang), 3) : mockLongNames() ? LONG_PARTY[lang] : partyName(p, lang));
 
 /** t76u: portrait | full wrapping name / party+meta | 44px actions. No ellipsis. */
-const NomIdentity = ({ species, name, party, meta }: { species: string; name: string; party?: string; meta: string }) => (
+const NomIdentity = ({ species, name, party, meta, mine }: { species: string; name: string; party?: string; meta: string; mine?: boolean }) => {
+  const myAvatar = useAvatar();
+  return (
   <span className="nom-who">
-    <SpeciesDot species={species} size={20} />
+    <SpeciesDot species={species} size={20} avatar={mine ? myAvatar : null} />
     <span className="nom-text">
       <span className="nom-name">{name}</span>
       {(party || meta) ? <span className="nom-meta muted small">{party ? <><LongName text={party} />{meta ? ' · ' : ''}</> : null}{meta}</span> : null}
     </span>
   </span>
-);
+  );
+};
 const District = ({ e, lang, highlight }: { e: Election; lang: Lang; highlight: string[] }) => (
   <section className="card district">
     <div className="card-title">🏘️ {t(lang, 'voters')} · {DISTRICTS[e.district]![lang]}</div>
@@ -390,12 +395,13 @@ const CandidateCard = (props: {
   share: number | undefined; record: number; me: string; onSelect: () => void; onPolicy: (pid: string) => void; onRename: () => void;
 }) => {
   const { c, e, lang, selected, voted, record } = props;
+  const myAvatar = useAvatar();
   const suffix = recordSuffix(record);
   const sp = SPECIES_BY_ID[c.species]!;
   return (
     <article className={'cand' + (selected ? ' sel' : '') + (voted && !selected ? ' dim' : '') + (c.disqualified ? ' dq' : '')} onClick={c.disqualified ? undefined : props.onSelect}>
       <div className="cand-head">
-        <Portrait species={c.species} mood={c.disqualified ? 'arrested' : selected && voted ? 'happy' : 'neutral'} />
+        <Portrait species={c.species} mood={c.disqualified ? 'arrested' : selected && voted ? 'happy' : 'neutral'} avatar={c.nominatedBy === props.me ? myAvatar : null} />
         <div className="cand-id">
           <div className="cand-name">
             <LongName text={showName(props.name, lang)} />
@@ -555,6 +561,7 @@ const Marks = ({ n }: { n: number }) => {
 
 /** Results reveal = queue animation, then the 5-step counting ceremony (唱票). ≤ ~35 s, skippable, no countdown. */
 const RevealScene = ({ cr, lang, nameOf, onDone }: { cr: ClosedRound; lang: Lang; nameOf: (c: Candidate) => string; onDone: () => void }) => {
+  const myAvatar = useAvatar();
   const { election: pe, result } = cr;
   const params = new URLSearchParams(location.search);
   const forced = IS_MOCK ? (params.get('stage') as Phase | null) : null; // mock-only, for screenshots
@@ -700,7 +707,7 @@ const RevealScene = ({ cr, lang, nameOf, onDone }: { cr: ClosedRound; lang: Lang
               <div className="ballot-box"><Art file="ballot_box.png" alt="ballot box" className="box-img" fallback={<span>🗳️</span>} /></div>
               {walkers.map((sp, i) => (
                 <div key={i} className={'walker' + (sp === YOU ? ' me' : '')} style={walkerStyle(i)}>
-                  {sp === YOU ? <><QueueSprite species={YOU} /><small className="tag you-tag">{t(lang, 'you')}</small></> : <QueueSprite species={sp} />}
+                  {sp === YOU ? <><QueueSprite species={YOU} /><small className={'tag you-tag' + (myAvatar ? ' has-av' : '')}>{myAvatar && <img src={myAvatar} alt="" className="you-avatar" draggable={false} />}{t(lang, 'you')}</small></> : <QueueSprite species={sp} />}
                   <span className="paper" aria-hidden style={{ animationDelay: `${i * WALK_GAP + 2050}ms` }} />
                 </div>
               ))}
@@ -923,6 +930,7 @@ const Nominations = ({ s, lang, run }: { s: StateResponse; lang: Lang; run: (fn:
         return (
           <div key={n.id} className={'nom me' + (editId === n.id ? ' editing' : '')}>
             <NomIdentity
+              mine
               species={n.species}
               name={showName(candidateName(n.name, lang), lang)}
               party={showParty(n.party, lang)}
@@ -967,6 +975,7 @@ const Nominations = ({ s, lang, run }: { s: StateResponse; lang: Lang; run: (fn:
         <div key={n.key} className={'nom' + (n.nom.by === s.username ? ' me' : '')}>
           <span className="qpos">{n.position}</span>
           <NomIdentity
+            mine={n.nom.by === s.username}
             species={n.nom.species}
             name={showName(candidateName(n.nom.name, lang), lang)}
             party={showParty(n.nom.party, lang)}
@@ -999,7 +1008,7 @@ const NameField = <T extends AnyRef,>({ lang, label, value, render, random, onCh
         <button type="button" className="btn ghost tiny" title={t(lang, 'randomName')} onClick={() => onChange(random())}>🎲</button>
       </div>
       <span className={'small ' + (problem && problem !== 'empty' ? 'bad' : 'muted')}>
-        {len}/{MAX_NAME_LEN}{problem && problem !== 'empty' ? ' · ' + t(lang, ('why_' + problem) as 'why_link') : ''}
+        {len}/{MAX_NAME_LEN}{problem && problem !== 'empty' ? ' · ' + t(lang, ('why_' + problem) as 'why_empty') : ''}
       </span>
     </label>
   );
@@ -1102,19 +1111,78 @@ const Hall = ({ s, lang }: { s: StateResponse; lang: Lang }) => (
     ))}
   </main>
 );
-const Parties = ({ s, lang }: { s: StateResponse; lang: Lang }) => (
-  <main>
-    <section className="card">
-      {s.parties.map((p, i) => (
-        <div className={'standing' + (p.user === s.username ? ' me' : '')} key={p.user}>
-          <span className="rank">{i + 1}</span>
-          <PartyBadge p={p.party} lang={lang} />
-          <span className="muted small">u/{p.user}{p.user === s.username ? ` (${t(lang, 'you')})` : ''}</span>
-          <b className="pts">{p.points}</b>
+/** "My corner": my avatar (stored only in this browser) and my own policies. */
+const MyCorner = ({ s, lang, run, setToast }: { s: StateResponse; lang: Lang; run: (fn: () => Promise<unknown>) => Promise<void>; setToast: (m: string) => void }) => {
+  const avatar = useAvatar();
+  const [text, setText] = useState('');
+  const [editId, setEditId] = useState<string | null>(null);
+  const mine = s.customPolicies;
+  const len = [...cleanName(text)].length;
+  const tooLong = len > MAX_POLICY_LEN;
+  const full = mine.length >= MAX_CUSTOM_POLICIES && !editId;
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    const bad = await saveAvatar(file);
+    if (bad) setToast(t(lang, ('av_' + bad) as 'av_type', { mb: Math.round(MAX_AVATAR_BYTES / 1048576) }));
+    else setToast(t(lang, 'av_saved'));
+  };
+  const submit = () =>
+    void run(async () => {
+      if (editId) await api('/policies/edit', { id: editId, text });
+      else await api('/policies', { text });
+      setText('');
+      setEditId(null);
+    });
+  return (
+    <main>
+      <section className="card">
+        <div className="card-title">🖼️ {t(lang, 'avTitle')}</div>
+        <div className="av-row">
+          <div className="av-preview">
+            {avatar ? <img src={avatar} alt="" className="avatar-img" draggable={false} /> : <span className="av-empty">🙂</span>}
+          </div>
+          <div className="av-actions">
+            <label className="btn tiny">
+              {t(lang, avatar ? 'avChange' : 'avUpload')}
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" hidden
+                onChange={(ev) => { void pick(ev.target.files?.[0]); ev.target.value = ''; }} />
+            </label>
+            {avatar && <button className="btn tiny ghost" onClick={() => void clearAvatar().then(() => setToast(t(lang, 'av_removed')))}>{t(lang, 'avRemove')}</button>}
+          </div>
         </div>
-      ))}
-    </section>
-  </main>
-);
+        <p className="muted small">{t(lang, 'avHint', { mb: Math.round(MAX_AVATAR_BYTES / 1048576) })}</p>
+      </section>
+
+      <section className="card" id="mypolicies">
+        <div className="card-title">📜 {t(lang, 'cpTitle', { n: mine.length, k: MAX_CUSTOM_POLICIES })}</div>
+        <p className="muted small">{t(lang, 'cpHint')}</p>
+        {mine.length === 0 && <p className="muted small">{t(lang, 'cpEmpty')}</p>}
+        {mine.map((p) => (
+          <div key={p.id} className={'nom me' + (editId === p.id ? ' editing' : '')}>
+            <span className="nom-who"><span className="nom-text"><span className="nom-name cp-text">{p.text}</span></span></span>
+            <div className="nom-actions">
+              <button className="btn tiny ghost" aria-label={t(lang, 'cpEdit')} onClick={() => { setEditId(p.id); setText(p.text); }}>✎</button>
+              <button className="btn tiny ghost" aria-label={t(lang, 'cpDelete')} onClick={() => void run(async () => { await api('/policies/remove', { id: p.id }); if (editId === p.id) { setEditId(null); setText(''); } })}>🗑</button>
+            </div>
+          </div>
+        ))}
+        {full && <p className="muted small">{t(lang, 'cpFull', { k: MAX_CUSTOM_POLICIES })}</p>}
+        {!full && (
+          <div className="form">
+            {editId && <div className="small strong">✎ {t(lang, 'cpEdit')}</div>}
+            <label className="namefield">{t(lang, 'cpLabel')}
+              <input type="text" value={text} maxLength={MAX_POLICY_LEN * 3} placeholder={t(lang, 'cpPlaceholder')} onChange={(ev) => setText(ev.target.value)} />
+              <span className={'small ' + (tooLong ? 'bad' : 'muted')}>{len}/{MAX_POLICY_LEN}</span>
+            </label>
+            <div className="row left">
+              <button className="btn" disabled={!len || tooLong} onClick={submit}>{t(lang, editId ? 'save' : 'cpAdd')}</button>
+              {editId && <button className="btn ghost" onClick={() => { setEditId(null); setText(''); }}>{t(lang, 'cancel')}</button>}
+            </div>
+          </div>
+        )}
+      </section>
+    </main>
+  );
+};
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);

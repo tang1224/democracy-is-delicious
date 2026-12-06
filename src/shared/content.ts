@@ -170,6 +170,37 @@ export const POLICY_BY_ID: Record<string, Policy & { species: string }> = Object
   SPECIES.flatMap((s) => s.policies.map((pol) => [pol.id, { ...pol, species: s.id }]))
 );
 
+// ---- player-written policies (web version) ----
+/** Max custom policies a player can keep, and the length cap of each text (characters). */
+export const MAX_CUSTOM_POLICIES = 9;
+export const MAX_POLICY_LEN = 80;
+export const CUSTOM_POLICY_PREFIX = 'cp:';
+export const isCustomPolicy = (id: string) => id.startsWith(CUSTOM_POLICY_PREFIX);
+const seedOf = (s: string) => {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return h >>> 0;
+};
+/** Custom policies have no author-designed effects, so each id gets a fixed pseudo-random set (+3, +1, -1, -3 on four species).
+ *  Derived from the id only, so editing the text never changes how voters react. */
+const customEffects = (id: string): Record<string, number> => {
+  let seed = seedOf('custom-policy:' + id);
+  const r = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const pool = SPECIES.map((x) => x.id);
+  const out: Record<string, number> = {};
+  for (const v of [3, 1, -1, -3]) out[pool.splice(Math.floor(r() * pool.length), 1)[0]!] = v;
+  return out;
+};
+/** Make a player policy resolvable through POLICY_BY_ID (election, ballot, law and hall entries only store ids). */
+export const registerCustomPolicy = (id: string, text: string) => {
+  POLICY_BY_ID[id] = { id, text: { en: text, zh: text }, effects: customEffects(id), species: '' };
+};
+
 // ---- word banks (each entry bilingual) ----
 export const FIRST_NAMES: L10n[] = [
   { en: 'Mochi', zh: '麻糬' }, { en: 'Biscuit', zh: '餅乾' }, { en: 'Noodle', zh: '麵條' }, { en: 'Pebble', zh: '小石' },

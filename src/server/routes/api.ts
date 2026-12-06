@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { Store } from '../core/store';
-import { currentRoundOf, editNomination, GameError, removeNomination, getResult, getState, nextRound, nominate, recount, second, setLang, setNickname, setOnboarded, setParty, vote } from '../core/game';
+import { addCustomPolicy, editCustomPolicy, removeCustomPolicy, currentRoundOf, editNomination, GameError, removeNomination, getResult, getState, nextRound, nominate, recount, second, setLang, setNickname, setOnboarded, setParty, vote } from '../core/game';
 import { addRounds } from '../../shared/engine';
 import type { ErrorResponse, NominateRequest, VoteRequest } from '../../shared/api';
 import type { Lang, NameRef, PartyRef } from '../../shared/content';
@@ -69,6 +69,19 @@ export const makeApi = (env: Env) => {
     const u = await user();
     const r = await cur(u);
     return c.json(await recount(env.store, u, (await getResult(env.store, r)) ? r : addRounds(r, -1)));
+  });
+  api.post('/policies', async (c) => {
+    await addCustomPolicy(env.store, (await c.req.json<{ text: string }>()).text);
+    return c.json({ ok: true });
+  });
+  api.post('/policies/edit', async (c) => {
+    const b = await c.req.json<{ id: string; text: string }>();
+    await editCustomPolicy(env.store, b.id, b.text);
+    return c.json({ ok: true });
+  });
+  api.post('/policies/remove', async (c) => {
+    await removeCustomPolicy(env.store, (await c.req.json<{ id: string }>()).id);
+    return c.json({ ok: true });
   });
   return api;
 };

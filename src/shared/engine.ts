@@ -138,9 +138,18 @@ export const rosterName = (pid: string): { name: NameRef; party: PartyRef } => {
 };
 export type RosterInfo = { banned: Set<string>; records: Record<string, number> };
 
+/** When a player's own nominee goes up for election: draw PLATFORM_SIZE+1 (3) policies at random from the player's custom pool,
+ *  and fill any missing slots with the species' default policies. Seeded by round + politician, so reloads give the same ballot. */
+const ownPolicies = (round: string, pid: string, defaults: string[], customPool: string[]): string[] => {
+  if (!customPool.length) return defaults;
+  const r = rng(hashStr('custom-draw:' + round + ':' + pid));
+  const drawn = shuffle(r, customPool).slice(0, defaults.length);
+  return shuffle(r, [...drawn, ...defaults.slice(0, defaults.length - drawn.length)]);
+};
+
 /** Slot rule: up to PLAYER_SLOTS player nominees (already picked from the queue by the server), then NPCs fill to
  *  MAX_CANDIDATES (or AUTO_CANDIDATES when no player runs). Always >= MIN_CANDIDATES. */
-export const generateElection = (round: string, law?: Election['law'], nominees: Nomination[] = [], roster: RosterInfo = { banned: new Set(), records: {} }): Election => {
+export const generateElection = (round: string, law?: Election['law'], nominees: Nomination[] = [], roster: RosterInfo = { banned: new Set(), records: {} }, customPool: string[] = []): Election => {
   const r = rng(hashStr('species-election:' + round));
   const district = Math.floor(r() * DISTRICTS.length);
   const ids = shuffle(r, ACTIVE_SPECIES.map((s) => s.id));
@@ -159,7 +168,7 @@ export const generateElection = (round: string, law?: Election['law'], nominees:
       species: nominee.species,
       name: nominee.name,
       party: nominee.party,
-      policies: shuffle(r, SPECIES_BY_ID[nominee.species]!.policies.map((x) => x.id)),
+      policies: ownPolicies(round, pid, shuffle(r, SPECIES_BY_ID[nominee.species]!.policies.map((x) => x.id)), customPool),
       nominatedBy: nominee.by,
     });
   }

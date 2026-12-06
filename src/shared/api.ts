@@ -32,6 +32,7 @@ export type StateResponse = {
   hall: HallEntry[]; // my world's winners
   speciesWins: { species: string; wins: number }[]; // shared: most-elected species across all players
   parties: PartyStanding[];
+  customPolicies: { id: string; text: string }[]; // my own policies (web version), up to 9
   nominations: NominationView[]; // community pool, most seconded first
   myNominations: Nomination[]; // persistent roster (until withdrawn)
   rosterBanned: string[]; // nomination ids banned in this round (arrest)

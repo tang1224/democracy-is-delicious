@@ -523,3 +523,15 @@ html:has(.splash-viewport) #root {
 .sfx-btn { padding: 0; width: 38px; min-width: 38px; height: 38px; min-height: 38px; position: relative; font-family: inherit; font-size: 1.1rem; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
 .sfx-btn::after { content: ''; position: absolute; inset: -4px; } /* 46x46 hit area, 38px visible so the title keeps its single line */
 .sfx-btn[aria-pressed='true'] { background: var(--card2); opacity: .8; }
+
+/* player avatar (web version): the uploaded file is shown as-is, cropped by CSS only */
+.avatar-img { width: 100%; height: 100%; object-fit: cover; object-position: center; border-radius: inherit; display: block; }
+.av-row { display: flex; align-items: center; gap: 14px; margin: 6px 0; }
+.av-preview { width: 84px; height: 84px; border-radius: 50%; border: 2.5px solid var(--ink); overflow: hidden; display: grid; place-items: center; background: var(--field); flex: none; }
+.av-empty { font-size: 40px; }
+.av-actions { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.av-actions label.btn { cursor: pointer; }
+.you-tag.has-av { padding-left: 21px; }
+.you-tag.has-av::before { display: none; }
+.you-avatar { position: absolute; left: 3px; top: 50%; transform: translateY(-50%); width: 14px; height: 14px; border-radius: 50%; object-fit: cover; border: 1px solid var(--ink); background: var(--field); }
+.cp-text { white-space: normal; overflow-wrap: anywhere; }

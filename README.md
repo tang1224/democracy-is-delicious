@@ -9,7 +9,11 @@ Any species can run for office. Campaign on two policies, then watch 18 species 
 - The official entry is a Reddit game on **[r/DemocracyIsDelicious](https://www.reddit.com/r/DemocracyIsDelicious/)** (Reddit Game of the Day Hackathon). That is where the daily posts, the shared leaderboards and the other players live.
 - This repository is a **single-player browser copy** so friends can try it on a phone without the Reddit app. The same game rules run entirely in your browser.
 - Your progress (party, points, day streak, nominations) is saved only in this browser's `localStorage`. Clearing site data resets it, and it does not sync between devices.
-- Different from the Reddit version: no daily Reddit post, no shared top-10 party standings or Hall of Office with other players, and nobody else's nominations show up on your ballot. Everything else (rounds, policies, stamping, the count and recount, audits and arrests) plays the same.
+- Different from the Reddit version: no daily Reddit post, no shared standings or Hall of Office with other players, and nobody else's nominations show up on your ballot. There is no Parties ranking tab. Everything else (rounds, policies, stamping, the count and recount, audits and arrests) plays the same.
+- Extras in this copy, in the **My corner** tab:
+  - **Avatar:** upload your own image (PNG, JPG, WebP, GIF or AVIF, up to 5 MB). It is kept untouched in your browser's IndexedDB, never uploaded, and shows on your own candidate, your roster and your spot in the voting line. You can remove it any time.
+  - **Your own policies:** write up to 9. Each time one of your nominees goes up for election, 3 are drawn at random from your list, and any missing slots are filled with the species' default policies. You still pick 2 of the 3 when you vote.
+- Text you type (names, party, policies) only has basic limits (not empty, not too long) and is always shown as plain text. There is no word filter.
 
 ## How to play
 

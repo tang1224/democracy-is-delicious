@@ -1,9 +1,9 @@
 import type { Store } from './store';
-import { addDays, addRounds, AUDIT_CHANCE, bestPoll, CHEAT_CHANCE, COMMUNITY_CHANCE, COMMUNITY_SLOTS, dayOf, generateElection, hashStr, MAX_CANDIDATES, PLATFORM_SIZE, pollScore, randomName, randomParty, RECOUNT_FIND_BASE, RECOUNT_FIND_MAX, RECOUNT_FIND_STEP, rng, roundBefore, roundId, roundUser, simulateVoters, tally, MAX_OWN_NOMS, nomPid, OWN_PER_ROUND, PLAYER_SLOTS, YOU } from '../../shared/engine';
+import { addDays, addRounds, AUDIT_CHANCE, bestPoll, CHEAT_CHANCE, COMMUNITY_CHANCE, COMMUNITY_SLOTS, dayOf, generateElection, hashStr, MAX_CANDIDATES, PLATFORM_SIZE, pollScore, randomParty, RECOUNT_FIND_BASE, RECOUNT_FIND_MAX, RECOUNT_FIND_STEP, rng, roundBefore, roundId, roundUser, simulateVoters, tally, MAX_OWN_NOMS, nomPid, OWN_PER_ROUND, PLAYER_SLOTS, YOU } from '../../shared/engine';
 import type { VoterBreakdown } from '../../shared/engine';
 import type { Arrest, Election, ElectionResult, Nomination, RosterInfo } from '../../shared/engine';
-import { cleanName, nameProblem } from '../../shared/names';
-import { ACTIVE_SPECIES, SPECIES_BY_ID, BALLOT_NOTES_FORGED, BALLOT_NOTES_VALID, validName, validParty } from '../../shared/content';
+import { cleanName, nameProblem, textProblem } from '../../shared/names';
+import { CUSTOM_POLICY_PREFIX, MAX_CUSTOM_POLICIES, MAX_POLICY_LEN, registerCustomPolicy, ACTIVE_SPECIES, SPECIES_BY_ID, BALLOT_NOTES_FORGED, BALLOT_NOTES_VALID, validName, validParty } from '../../shared/content';
 import type { Lang, NameRef, PartyRef } from '../../shared/content';
 import type { Ballot, ClosedRound, HallEntry, NominationView, PartyStanding, RecountBallot, RecountReport, StateResponse, UserData } from '../../shared/api';
 
@@ -20,6 +20,50 @@ export const getUser = async (store: Store, username: string): Promise<UserData>
 const saveUser = async (store: Store, username: string, u: UserData) => {
   await store.set(`user:${username}`, JSON.stringify(u));
   await store.zAdd('parties', { member: username, score: u.points });
+};
+
+// ---- player-written policies (web version): up to MAX_CUSTOM_POLICIES per player, saved locally ----
+type CustomPolicy = { id: string; text: string };
+type CustomStore = { pool: CustomPolicy[]; archive: Record<string, string>; seq: number };
+const CP_KEY = 'custompol:v1';
+/** Loads the player's custom policies and registers them (plus deleted ones, so old ballots and laws still resolve). */
+export const getCustomPolicies = async (store: Store): Promise<CustomStore> => {
+  const cs = j<CustomStore>(await store.get(CP_KEY)) ?? { pool: [], archive: {}, seq: 0 };
+  for (const [id, text] of Object.entries(cs.archive)) registerCustomPolicy(id, text);
+  for (const x of cs.pool) registerCustomPolicy(x.id, x.text);
+  return cs;
+};
+const saveCustomPolicies = async (store: Store, cs: CustomStore) => {
+  for (const x of cs.pool) cs.archive[x.id] = x.text;
+  await store.set(CP_KEY, JSON.stringify(cs));
+  await getCustomPolicies(store);
+};
+const policyText = (cs: CustomStore, raw: unknown, exceptId?: string) => {
+  const text = cleanName(String(raw ?? '').slice(0, 1000));
+  const problem = textProblem(text, MAX_POLICY_LEN);
+  if (problem) throw new GameError(`POL:${problem}`);
+  if (cs.pool.some((x) => x.id !== exceptId && x.text === text)) throw new GameError('POL:dup');
+  return text;
+};
+export const addCustomPolicy = async (store: Store, raw: unknown) => {
+  const cs = await getCustomPolicies(store);
+  if (cs.pool.length >= MAX_CUSTOM_POLICIES) throw new GameError('POL:full');
+  const text = policyText(cs, raw);
+  cs.seq += 1;
+  cs.pool.push({ id: `${CUSTOM_POLICY_PREFIX}${cs.seq}`, text });
+  await saveCustomPolicies(store, cs);
+};
+export const editCustomPolicy = async (store: Store, id: string, raw: unknown) => {
+  const cs = await getCustomPolicies(store);
+  const x = cs.pool.find((y) => y.id === id);
+  if (!x) throw new GameError('POL:missing');
+  x.text = policyText(cs, raw, id);
+  await saveCustomPolicies(store, cs);
+};
+export const removeCustomPolicy = async (store: Store, id: string) => {
+  const cs = await getCustomPolicies(store);
+  cs.pool = cs.pool.filter((y) => y.id !== id); // text stays in the archive so past rounds still read correctly
+  await saveCustomPolicies(store, cs);
 };
 
 export const getElection = async (store: Store, round: string) => j<Election>(await store.get(`election:${round}`));
@@ -140,7 +184,8 @@ export const ensureElection = async (store: Store, round: string): Promise<{ ele
   }
   const roster = await rosterInfo(store, round);
   const nominees = await pickNominees(store, round, roster);
-  const election = generateElection(round, law, nominees, roster);
+  const customPool = (await getCustomPolicies(store)).pool.map((x) => x.id);
+  const election = generateElection(round, law, nominees, roster, customPool);
   await store.set(`election:${round}`, JSON.stringify(election));
   // secretly decide who cheats this round (system candidates only); never sent to clients
   const r = rng(hashStr('cheat:' + round));
@@ -318,27 +363,19 @@ export const nextRound = async (store: Store, username: string) => {
   return { round: u.round };
 };
 
-// ---- free-text names: clean, filter, audit ----
-type NameKind = 'party' | 'nickname' | 'nominee';
-export type NameLogEntry = { at: number; user: string; kind: NameKind; target?: string; raw: string; clean: string; ok: boolean; reason?: string; by?: string };
-/** Audit trail of every free-text name submission (accepted or rejected) and every moderator reset, one zset per UTC day. */
-export const logName = async (store: Store, e: NameLogEntry) =>
-  store.zAdd(`namelog:${dayOf(e.at)}`, { member: JSON.stringify(e), score: e.at });
-
-/** Server authority for free text: re-clean, re-check, log the original. Word-bank refs pass through. */
-const acceptName = async <T extends NameRef | PartyRef>(store: Store, user: string, kind: NameKind, ref: T, target?: string): Promise<T> => {
+// ---- free-text names: clean + basic sanity limits ----
+/** Free text: re-clean and check length/empty. Word-bank refs pass through. */
+const acceptName = <T extends NameRef | PartyRef>(ref: T): T => {
   if (!ref || typeof ref !== 'object') throw new GameError('Invalid name');
   if (!('custom' in ref)) return ref;
-  const raw = String((ref as { custom: unknown }).custom ?? '').slice(0, 500);
-  const clean = cleanName(raw);
+  const clean = cleanName(String((ref as { custom: unknown }).custom ?? '').slice(0, 500));
   const problem = nameProblem(clean);
-  await logName(store, { at: Date.now(), user, kind, ...(target ? { target } : {}), raw, clean, ok: !problem, ...(problem ? { reason: problem } : {}) });
   if (problem) throw new GameError(`NAME:${problem}`);
   return { custom: clean } as T;
 };
 
 export const setParty = async (store: Store, username: string, rawParty: PartyRef) => {
-  const party = await acceptName(store, username, 'party', rawParty);
+  const party = acceptName(rawParty);
   if (!validParty(party)) throw new GameError('Invalid party name');
   const u = await getUser(store, username);
   u.party = party;
@@ -359,7 +396,7 @@ export const setOnboarded = async (store: Store, username: string) => {
 };
 /** Private nicknames: no per-round limit, any number of candidates can be renamed. */
 export const setNickname = async (store: Store, username: string, round: string, candidate: string, rawName: NameRef | null) => {
-  const name = rawName ? await acceptName(store, username, 'nickname', rawName, candidate) : null;
+  const name = rawName ? acceptName(rawName) : null;
   if (name && !validName(name)) throw new GameError('Invalid name');
   const e = await getElection(store, round);
   const c = e?.candidates.find((x) => x.id === candidate);
@@ -376,7 +413,7 @@ export const nominate = async (store: Store, username: string, species: string, 
   if (!ACTIVE_SPECIES.some((s) => s.id === species)) throw new GameError('Unknown species');
   const keys = await myNomKeys(store, username);
   if (keys.length >= MAX_OWN_NOMS) throw new GameError('NOM:full');
-  const name = await acceptName(store, username, 'nominee', rawName, species);
+  const name = acceptName(rawName);
   if (!validName(name)) throw new GameError('Invalid name');
   const u = await getUser(store, username);
   const k = await store.hIncrBy('nomseq', username, 1);
@@ -391,7 +428,7 @@ export const editNomination = async (store: Store, username: string, id: string,
   const n = await getNomByKey(store, id);
   if (!n || n.by !== username) throw new GameError('Unknown nomination');
   if (!ACTIVE_SPECIES.some((s) => s.id === species)) throw new GameError('Unknown species');
-  const name = await acceptName(store, username, 'nominee', rawName, species);
+  const name = acceptName(rawName);
   if (!validName(name)) throw new GameError('Invalid name');
   await saveNom(store, { ...n, species, name });
 };
@@ -428,6 +465,7 @@ const closedRound = async (store: Store, username: string, round: string): Promi
 };
 
 export const getState = async (store: Store, username: string): Promise<StateResponse> => {
+  const customPolicies = (await getCustomPolicies(store)).pool;
   const round = await currentRoundOf(store, username);
   const { election } = await ensureElection(store, round);
   const ballot = j<Ballot>(await store.hGet(`ballot:${round}`, username));
@@ -459,6 +497,7 @@ export const getState = async (store: Store, username: string): Promise<StateRes
     hall,
     speciesWins,
     parties,
+    customPolicies,
     nominations,
     myNominations,
     rosterBanned,
@@ -479,61 +518,3 @@ export const getState = async (store: Store, username: string): Promise<StateRes
 
 export { bestPoll, MAX_CANDIDATES };
 
-/** Moderator: put a player's public names back to defaults (party name and/or nominee name).
- *  Rewrites the player's nominations, ballots built from them, and hall entries. Logged for audit. */
-export const modResetNames = async (store: Store, mod: string, target: string, what: { party: boolean; nominee: boolean }) => {
-  const user = target.replace(/^\/?u\//i, '').trim();
-  if (!user) throw new GameError('No username');
-  const changes: string[] = [];
-  const defParty = randomParty(rng(hashStr('party:' + user)));
-  const defName = randomName(rng(hashStr('nomname:' + user)));
-  const isCustom = (x: NameRef | PartyRef) => 'custom' in x;
-  if (what.party) {
-    const u = await getUser(store, user);
-    if (isCustom(u.party)) {
-      await logName(store, { at: Date.now(), user, kind: 'party', raw: (u.party as { custom: string }).custom, clean: '', ok: false, reason: 'mod-reset', by: mod });
-      changes.push('party');
-    }
-    u.party = defParty;
-    await saveUser(store, user, u);
-  }
-  const oldNames = new Set<string>();
-  for (const nom of await getMyNoms(store, user)) {
-    if (what.nominee && isCustom(nom.name)) {
-      oldNames.add((nom.name as { custom: string }).custom);
-      await logName(store, { at: Date.now(), user, kind: 'nominee', raw: (nom.name as { custom: string }).custom, clean: '', ok: false, reason: 'mod-reset', by: mod });
-    }
-    const fixed = { ...nom, ...(what.nominee ? { name: defName } : {}), ...(what.party ? { party: defParty } : {}) };
-    if (JSON.stringify(fixed) !== JSON.stringify(nom)) { await saveNom(store, fixed); changes.push('nomination ' + nom.id); }
-  }
-  const isMine = (pid: string) => pid === `nom:${user}` || pid.startsWith(`nom:${user}#`);
-  // the player's own current and previous rounds (other players' already-open rounds keep their copy until they move on)
-  const cur = await currentRoundOf(store, user);
-  for (const r of [addRounds(cur, -1), cur]) {
-    const e = await getElection(store, r);
-    if (!e) continue;
-    let changed = false;
-    for (const c of e.candidates) {
-      if (!isMine(c.pid)) continue;
-      if (what.nominee && 'custom' in c.name) oldNames.add(c.name.custom);
-      if (what.nominee) c.name = defName;
-      if (what.party) c.party = defParty;
-      changed = true;
-    }
-    if (what.nominee && e.law && 'custom' in e.law.winnerName && oldNames.has(e.law.winnerName.custom)) {
-      e.law.winnerName = defName;
-      changed = true;
-    }
-    if (changed) { await store.set(`election:${r}`, JSON.stringify(e)); changes.push(`ballot #${e.number}`); }
-  }
-  const hall = await store.zRange(hallKey(cur), 0, -1, { by: 'rank' });
-  for (const m of hall) {
-    const h = JSON.parse(m.member) as HallEntry;
-    if (!isMine(h.pid)) continue;
-    const fixed = { ...h, ...(what.nominee ? { name: defName } : {}), ...(what.party ? { party: defParty } : {}) };
-    await store.zRem(hallKey(cur), [m.member]);
-    await store.zAdd(hallKey(cur), { member: JSON.stringify(fixed), score: m.score });
-    changes.push(`hall #${h.number}`);
-  }
-  return { user, changes };
-};

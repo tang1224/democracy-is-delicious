@@ -56,11 +56,13 @@ export const Art = ({ file, alt, className, fallback }: { file: string; alt: str
 const initial = (species: string) => <span>{(SPECIES_BY_ID[species]?.name.en ?? '?').slice(0, 1)}</span>;
 
 /** Candidate portrait: portrait_<drawn species>.png (768x768, transparent), via ART_MAP. */
-export const Portrait = ({ species, mood, small }: { species: string; mood: 'neutral' | 'happy' | 'sad' | 'arrested'; small?: boolean }) => {
+export const Portrait = ({ species, mood, small, avatar }: { species: string; mood: 'neutral' | 'happy' | 'sad' | 'arrested'; small?: boolean; avatar?: string | null }) => {
   const sp = SPECIES_BY_ID[species]!;
   return (
     <div className={'portrait' + (small ? ' small' : '') + ' ' + mood} style={{ background: sp.color }} aria-label={sp.name.en}>
-      <Art file={`portrait_${artOf(species)}.png`} alt={sp.name.en} className="portrait-img" fallback={initial(species)} />
+      {avatar
+        ? <img src={avatar} alt="" className="portrait-img avatar-img" draggable={false} />
+        : <Art file={`portrait_${artOf(species)}.png`} alt={sp.name.en} className="portrait-img" fallback={initial(species)} />}
       {mood === 'happy' && <i className="laurel" aria-hidden />}
       {mood === 'arrested' && <i className="bars" aria-hidden />}
     </div>
@@ -68,12 +70,14 @@ export const Portrait = ({ species, mood, small }: { species: string; mood: 'neu
 };
 
 /** Tiny round portrait for lists, bars and chips (same art, same tier colour). */
-export const SpeciesDot = ({ species, size = 20 }: { species: string; size?: number }) => {
+export const SpeciesDot = ({ species, size = 20, avatar }: { species: string; size?: number; avatar?: string | null }) => {
   const sp = SPECIES_BY_ID[species];
   if (!sp) return null;
   return (
     <span className="sp-dot" style={{ width: size, height: size, background: sp.color }} title={sp.name.en}>
-      <Art file={`portrait_${artOf(species)}.png`} alt="" className="portrait-img" fallback={initial(species)} />
+      {avatar
+        ? <img src={avatar} alt="" className="portrait-img avatar-img" draggable={false} />
+        : <Art file={`portrait_${artOf(species)}.png`} alt="" className="portrait-img" fallback={initial(species)} />}
     </span>
   );
 };
