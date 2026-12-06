@@ -80,7 +80,8 @@ main { display: flex; flex-direction: column; gap: 10px; }
 .portrait.sad { filter: grayscale(.8); }
 .portrait.happy { border-color: var(--accent); }
 .policies { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.policy { width: 100%; text-align: left; display: grid; grid-template-columns: 22px 1fr; gap: 2px 6px; padding: 8px; border-radius: var(--r); border: 1.5px dashed var(--line); background: var(--card2); }
+.policy { width: 100%; text-align: left; display: block; appearance: none; -webkit-appearance: none; padding: 0; border-radius: var(--r); border: 1.5px dashed var(--line); background: var(--card2); font: inherit; color: inherit; }
+.policy-body { display: grid; grid-template-columns: 22px 1fr; gap: 2px 6px; padding: 8px; }
 .policy.on { border: 1.5px solid var(--accent); background: var(--bad-bg); }
 .policy .check { color: var(--accent); font-weight: 900; }
 .policy .chips { grid-column: 2; }
@@ -153,8 +154,9 @@ select { border: 1.5px solid var(--ink); border-radius: var(--r); padding: 4px; 
 .winner-stand { position: relative; width: 120px; height: 88px; flex: none; }
 .winner-stand .portrait { position: absolute; left: 50%; top: 0; transform: translateX(-50%); z-index: 0; }
 .winner-stand .podium-img { position: absolute; left: 0; bottom: 0; width: 120px; height: auto; display: block; z-index: 1; pointer-events: none; }
-.policy-quote { margin-top: 8px; background: url('/art/policy_card.png') center / 100% 100% no-repeat; box-sizing: border-box; padding: 12px 14px; }
-.cand.sel .policy-quote { padding: 16px 18px; } /* stay inside the 480x220-ish safe area without blowing past the mobile fold */
+.policy-quote { margin-top: 8px; background: url('/art/policy_card.png') center / 100% 100% no-repeat; box-sizing: border-box; padding: 12px 14px 16px; }
+/* Extra bottom padding keeps policy text and hang-tag chips inside the drawn paper (the art has a torn edge) instead of sitting on, or overflowing, that edge. Grid lives on .policy-body, not the <button>, because iOS Safari often does not include later grid rows in a button's height. */
+.cand.sel .policy-quote { padding: 20px 20px 36px; }
 .policy-quote .teaser { margin-top: 0; }
 .policy-quote .policies { margin: 0; }
 .policy-quote .policy { background: transparent; border-color: #0000; }

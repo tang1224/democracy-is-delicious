@@ -429,9 +429,11 @@ const CandidateCard = (props: {
                     disabled={voted}
                     onClick={(ev) => { ev.stopPropagation(); props.onPolicy(pid); }}
                   >
-                    <span className="check">{on ? '✔' : ''}</span>
-                    <span className="ptext">{q(POLICY_BY_ID[pid]!.text[lang], lang)}{suffix && <em className="suffix"> {suffix[lang]}</em>}</span>
-                    <EffectChips pid={pid} e={e} lang={lang} />
+                    <span className="policy-body">
+                      <span className="check">{on ? '✔' : ''}</span>
+                      <span className="ptext">{q(POLICY_BY_ID[pid]!.text[lang], lang)}{suffix && <em className="suffix"> {suffix[lang]}</em>}</span>
+                      <EffectChips pid={pid} e={e} lang={lang} />
+                    </span>
                   </button>
                 </li>
               );
