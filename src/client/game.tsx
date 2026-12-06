@@ -1081,7 +1081,10 @@ const PartyEditor = ({ lang, initial, onSave, onClose }: { lang: Lang; initial: 
   );
 };
 
-const Hall = ({ s, lang }: { s: StateResponse; lang: Lang }) => (
+const Hall = ({ s, lang }: { s: StateResponse; lang: Lang }) => {
+  const myAvatar = useAvatar();
+  const isMine = (pid: string) => pid === `nom:${s.username}` || pid.startsWith(`nom:${s.username}#`);
+  return (
   <main>
     {s.speciesWins.length > 0 && (
       <section className="card">
@@ -1099,7 +1102,7 @@ const Hall = ({ s, lang }: { s: StateResponse; lang: Lang }) => (
     {!s.hall.length && <p className="muted center-text">{t(lang, 'hallEmpty')}</p>}
     {s.hall.map((h) => (
       <section className="card hall" key={h.round}>
-        <Portrait species={h.species} mood="happy" small />
+        <Portrait species={h.species} mood="happy" small avatar={isMine(h.pid) ? myAvatar : null} />
         <div>
           <div className="small caps">{t(lang, 'round', { n: h.number })}{h.at ? ` · ${new Date(h.at).toLocaleDateString(lang === 'zh' ? 'zh-TW' : 'en')}` : ''}</div>
           <b><LongName text={showName(candidateName(h.name, lang), lang)} /></b> <span className="muted small">{SPECIES_BY_ID[h.species]!.name[lang]}</span> <TierBadge tier={SPECIES_BY_ID[h.species]!.tier} lang={lang} />
@@ -1110,7 +1113,8 @@ const Hall = ({ s, lang }: { s: StateResponse; lang: Lang }) => (
       </section>
     ))}
   </main>
-);
+  );
+};
 /** "My corner": my avatar (stored only in this browser) and my own policies. */
 const MyCorner = ({ s, lang, run, setToast }: { s: StateResponse; lang: Lang; run: (fn: () => Promise<unknown>) => Promise<void>; setToast: (m: string) => void }) => {
   const avatar = useAvatar();
