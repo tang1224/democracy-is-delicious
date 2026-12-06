@@ -39,4 +39,12 @@ Third-party licence texts are in `public/sounds/licenses/` and `public/fonts/lic
 
 ## Copyright
 
-The artwork in `public/art/` is © Rispapafu (@rispapafudoodle), all rights reserved. Please do not reuse it without permission. No open-source licence is granted for the artwork or the game design.
+Copyright (c) 2026 Rispapafu ([@rispapafudoodle](https://www.threads.net/@rispapafudoodle)). All rights reserved.
+
+The game's code, design, rules, text and artwork may not be copied, modified, redistributed or used (including for AI/ML training) without written permission. Viewing this repository and playing the hosted game is permitted. No open-source or other licence is granted for those materials.
+
+Third-party exceptions (see `LICENSE` for the full notices):
+
+- Portions derived from Reddit's `devvit-template-react` remain under that template's original BSD-3-Clause license (Copyright (c) 2025 Reddit Inc.).
+- Fonts (GenRyuMin TW, Taipei Sans TC, LXGW WenKai TC) are under the SIL Open Font License 1.1; texts in `public/fonts/licenses/`.
+- Music (LaDaDa Guitar by Alex McCulloch / Pro Sensory) and sound effects (Kenney and Juhani Junkala) are CC0; notes in `public/sounds/licenses/`.
